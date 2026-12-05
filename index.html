@@ -1,0 +1,434 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>EntSpn</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#111827;color:white;font-family:Arial,sans-serif;padding:20px}
+.container{width:100%;max-width:560px;text-align:center;background:#1f2937;padding:35px 25px;border-radius:22px;box-shadow:0 15px 50px #0005}
+h1{margin-top:0;font-size:30px}.subtitle{color:#9ca3af;margin-bottom:25px}
+.wheel-area{margin:30px auto 20px;padding:30px 15px;border:3px solid #6366f1;border-radius:18px;background:#111827}
+.pointer{color:#a5b4fc;font-size:25px;margin-bottom:10px}
+#result{font-size:30px;font-weight:bold;min-height:75px;display:flex;justify-content:center;align-items:center;overflow-wrap:anywhere;color:#a5b4fc}
+.details{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:20px auto 25px}
+.detail-box{background:#111827;border:2px solid #374151;border-radius:14px;padding:15px 8px;min-width:0}
+.detail-label{color:#9ca3af;font-size:12px;margin-bottom:12px;text-transform:uppercase;letter-spacing:1px}
+.detail-value{color:#a5b4fc;font-size:16px;font-weight:bold;min-height:42px;display:flex;align-items:center;justify-content:center;overflow-wrap:anywhere}
+#resultC{display:inline-block;background:#6366f1;color:white;padding:9px 10px;border-radius:8px;text-decoration:none;font-size:13px;font-weight:bold;pointer-events:none;opacity:.5}
+#resultC.active{pointer-events:auto;opacity:1}#resultC.active:hover{background:#4f46e5}
+button{border:none;padding:14px 28px;border-radius:50px;background:#6366f1;color:white;font-size:17px;font-weight:bold;cursor:pointer;transition:.2s}
+button:hover{background:#4f46e5;transform:scale(1.03)}button:disabled{opacity:.5;cursor:not-allowed;transform:none}
+#safeModeBtn{display:block;margin:0 auto 18px;background:#374151;border:2px solid #6b7280;font-size:14px;padding:11px 22px}
+#safeModeBtn.active{background:#047857;border-color:#34d399}#safeModeBtn.active:hover{background:#065f46}
+#outdoorModeBtn{display:block;margin:0 auto 18px;background:#374151;border:2px solid #6b7280;font-size:14px;padding:11px 22px}
+#outdoorModeBtn.active{background:#7c3aed;border-color:#c4b5fd}#outdoorModeBtn.active:hover{background:#6d28d9}
+#rewatchModeBtn{
+    display:block;
+    margin:0 auto 18px;
+    background:#374151;
+    border:2px solid #6b7280;
+    font-size:14px;
+    padding:11px 22px;
+}
+
+#rewatchModeBtn.active{
+    background:#b45309;
+    border-color:#fbbf24;
+}
+
+#rewatchModeBtn.active:hover{
+    background:#92400e;
+}
+#status{margin-top:22px;font-size:13px;color:#9ca3af;overflow-wrap:anywhere}
+.count{color:#a5b4fc;margin-top:15px;font-size:14px}
+@media(max-width:440px){.container{padding:28px 16px}.details{gap:7px}.detail-box{padding:12px 5px}.detail-value{font-size:14px}#result{font-size:25px}}
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>🎯 Random Picker</h1>
+  <div class="subtitle">Let fate decide!</div>
+  <div class="wheel-area"><div class="pointer">▼</div><div id="result">Loading...</div></div>
+  <div class="details">
+    <div class="detail-box"><div class="detail-label">Source</div><div class="detail-value" id="resultB">---</div></div>
+    <div class="detail-box"><div class="detail-label">Age Rating</div><div class="detail-value" id="resultD">---</div></div>
+    <div class="detail-box"><div class="detail-label">Link</div><div class="detail-value"><a id="resultC" href="#" target="_blank" rel="noopener noreferrer">🔗 Open Link</a></div></div>
+  </div>
+  <button id="safeModeBtn" type="button" onclick="toggleSafeMode()" aria-pressed="false">🔓 Safe Mode: OFF</button>
+
+<button id="outdoorModeBtn" type="button" onclick="toggleOutdoorMode()" aria-pressed="false">🌙 Outdoor: OFF</button>
+
+<button id="rewatchModeBtn" type="button" onclick="toggleRewatchMode()" aria-pressed="false">🔁 Rewatch: OFF</button>
+
+<button id="spinBtn" type="button" onclick="spin()" disabled>SPIN</button>
+  <button id="copyTitleBtn" type="button" onclick="copyWinnerTitle()" hidden
+          style="display:none; margin:14px auto 0; background:#059669;">
+    📋 Copy Title
+  </button>
+  <div class="count" id="count">Loading options...</div>
+  <div id="status">Connecting to Google Sheets...</div>
+</div>
+<script>
+// Sheet columns: A = Show/Movie, B = Source, C = Link, D = Age Rating
+const SHEET_ID = "1GCHj-ufOUvcqqrm_4hQ1ijSX6AvNFeASpjTz4MPgU2U";
+const SHEET_GID = "0";
+const COLUMNS = "A,B,C,D,E";
+
+let options = [];
+let safeMode = false;
+let outdoorMode = false;
+let rewatchMode = false;
+let spinning = false;
+
+function fetchSheetData() {
+  return new Promise((resolve, reject) => {
+    const callbackName = "handleSheetResponse_" + Date.now() + "_" + Math.random().toString(36).slice(2);
+    const query = "select " + COLUMNS;
+    const url =
+      "https://docs.google.com/spreadsheets/d/" + SHEET_ID +
+      "/gviz/tq?gid=" + SHEET_GID +
+      "&headers=1&tq=" + encodeURIComponent(query) +
+      "&tqx=" + encodeURIComponent("out:json;responseHandler:" + callbackName);
+    const script = document.createElement("script");
+
+    function cleanup() {
+      delete window[callbackName];
+      script.remove();
+    }
+
+    window[callbackName] = function(response) {
+      cleanup();
+      if (!response || response.status !== "ok") {
+        reject(new Error("Google Sheets returned an invalid response."));
+        return;
+      }
+      resolve(response.table.rows || []);
+    };
+    script.onerror = function() {
+      cleanup();
+      reject(new Error("Unable to connect to Google Sheets."));
+    };
+    script.src = url;
+    document.body.appendChild(script);
+  });
+}
+
+function getCellValue(row, index) {
+  const cell = row.c && row.c[index];
+  return cell ? String(cell.f ?? cell.v ?? "").trim() : "";
+}
+
+async function loadSheetData() {
+  const status = document.getElementById("status");
+  const count = document.getElementById("count");
+  const spinBtn = document.getElementById("spinBtn");
+  const safeBtn = document.getElementById("safeModeBtn");
+  const outdoorBtn = document.getElementById("outdoorModeBtn");
+  const rewatchBtn = document.getElementById("rewatchModeBtn");
+  status.innerText = "Connecting to Google Sheets...";
+  count.innerText = "Loading options...";
+  spinBtn.disabled = true;
+  safeBtn.disabled = true;
+  outdoorBtn.disabled = true;
+  rewatchBtn.disabled = true;
+
+  try {
+    const rows = await fetchSheetData();
+    options = rows.map(row => ({
+      A: getCellValue(row, 0),
+      B: getCellValue(row, 1),
+      C: getCellValue(row, 2),
+      D: getCellValue(row, 3),
+      E: getCellValue(row, 4)
+    })).filter(row => row.A !== "");
+
+    safeBtn.disabled = false;
+    outdoorBtn.disabled = false;
+    rewatchBtn.disabled = false;
+    updateAvailableOptions();
+    document.getElementById("result").innerText = options.length ? "Ready to spin!" : "No options found";
+    document.getElementById("resultB").innerText = "---";
+    document.getElementById("resultD").innerText = "---";
+    resetLink();
+    status.innerText = "✓ Connected | Google returned: " + rows.length + " rows | Valid options: " + options.length;
+    console.log("Total rows fetched:", rows.length, "Valid options:", options.length);
+  } catch(error) {
+    status.innerText = "Error: " + error.message;
+    count.innerText = "Unable to load options";
+    document.getElementById("result").innerText = "Unable to load options";
+    spinBtn.disabled = true;
+    safeBtn.disabled = true;
+    outdoorBtn.disabled = true;
+    rewatchBtn.disabled = true;
+    console.error(error);
+  }
+}
+
+function getAvailableOptions() {
+    return options.filter(row => {
+        const source = String(row.B || "").trim().toLowerCase();
+        const rating = String(row.D || "").trim().toUpperCase();
+        const status = String(row.E || "").trim().toLowerCase();
+
+        // Completed titles must never be eligible.
+        if (status === "completed") return false;
+
+        // Rewatch changes only the required status; without it, use In Progress.
+        const requiredStatus = rewatchMode ? "rewatch" : "in progress";
+        if (status !== requiredStatus) return false;
+
+        // Safe and Outdoor both exclude adult-rated titles.
+        if (safeMode || outdoorMode) {
+            if (!rating || rating === "A") return false;
+        }
+
+        // Safe requires Hotstar. If Safe and Outdoor are both on,
+        // this restriction naturally takes precedence (Hotstar is in both sets).
+        if (safeMode && source !== "hotstar") return false;
+
+        // Outdoor allows Netflix and Hotstar only.
+        if (outdoorMode && source !== "netflix" && source !== "hotstar") {
+            return false;
+        }
+
+        // With neither Safe nor Outdoor enabled, any source and rating are allowed.
+        return true;
+    });
+}
+
+function updateAvailableOptions() {
+
+    const available = getAvailableOptions();
+
+    const count = document.getElementById("count");
+    const spinBtn = document.getElementById("spinBtn");
+
+    const activeModes = [];
+
+    if (safeMode) activeModes.push("Safe");
+    if (outdoorMode) activeModes.push("Outdoor");
+    if (rewatchMode) activeModes.push("Rewatch");
+
+    count.innerText = activeModes.length
+        ? `${available.length} options available (${activeModes.join(" + ")})`
+        : `${available.length} options available`;
+
+    spinBtn.disabled = spinning || available.length === 0;
+
+    if (available.length === 0 && activeModes.length > 0) {
+        document.getElementById("status").innerText =
+            "No titles match the active filters. Check Source (B), Age Rating (D), and Status (E).";
+    }
+}
+
+function resetDisplayedWinner() {
+  document.getElementById("result").innerText = "Ready to spin!";
+  document.getElementById("result").style.color = "#a5b4fc";
+  document.getElementById("resultB").innerText = "---";
+  document.getElementById("resultD").innerText = "---";
+  resetLink();
+  hideCopyButton();
+}
+
+function syncModeButtons() {
+
+    const safeBtn = document.getElementById("safeModeBtn");
+    const outdoorBtn = document.getElementById("outdoorModeBtn");
+    const rewatchBtn = document.getElementById("rewatchModeBtn");
+
+    safeBtn.classList.toggle("active", safeMode);
+    safeBtn.setAttribute("aria-pressed", String(safeMode));
+    safeBtn.innerText = safeMode
+        ? "🛡️ Safe Mode: ON"
+        : "🔓 Safe Mode: OFF";
+
+    outdoorBtn.classList.toggle("active", outdoorMode);
+    outdoorBtn.setAttribute("aria-pressed", String(outdoorMode));
+    outdoorBtn.innerText = outdoorMode
+        ? "🌙 Outdoor: ON"
+        : "🌙 Outdoor: OFF";
+
+    rewatchBtn.classList.toggle("active", rewatchMode);
+    rewatchBtn.setAttribute("aria-pressed", String(rewatchMode));
+    rewatchBtn.innerText = rewatchMode
+        ? "🔁 Rewatch: ON"
+        : "🔁 Rewatch: OFF";
+}
+
+
+function refreshModes(changedMode) {
+
+    if (spinning) return;
+
+    if (changedMode === "safe") {
+        safeMode = !safeMode;
+    }
+
+    if (changedMode === "outdoor") {
+        outdoorMode = !outdoorMode;
+    }
+
+    if (changedMode === "rewatch") {
+        rewatchMode = !rewatchMode;
+    }
+
+    syncModeButtons();
+
+    resetDisplayedWinner();
+
+    updateAvailableOptions();
+
+    const activeModes = [];
+
+    if (safeMode) activeModes.push("Safe");
+    if (outdoorMode) activeModes.push("Outdoor");
+    if (rewatchMode) activeModes.push("Rewatch");
+
+    document.getElementById("status").innerText =
+        activeModes.length
+            ? "Active filters: " + activeModes.join(" + ")
+            : "All titles are eligible";
+}
+
+
+function toggleSafeMode() {
+    refreshModes("safe");
+}
+
+function toggleOutdoorMode() {
+    refreshModes("outdoor");
+}
+
+function toggleRewatchMode() {
+    refreshModes("rewatch");
+}
+
+function randomIndex(max) {
+  const values = new Uint32Array(1);
+  crypto.getRandomValues(values);
+  return Math.floor((values[0] / 4294967296) * max);
+}
+
+function resetLink() {
+  const link = document.getElementById("resultC");
+  link.removeAttribute("href");
+  link.classList.remove("active");
+  link.innerText = "🔗 Open Link";
+}
+
+let currentWinnerTitle = "";
+
+function hideCopyButton() {
+  const copyBtn = document.getElementById("copyTitleBtn");
+  copyBtn.hidden = true;
+  copyBtn.style.display = "none";
+  copyBtn.innerText = "📋 Copy Title";
+  currentWinnerTitle = "";
+}
+
+async function copyWinnerTitle() {
+  if (!currentWinnerTitle) return;
+
+  const copyBtn = document.getElementById("copyTitleBtn");
+
+  try {
+    await navigator.clipboard.writeText(currentWinnerTitle);
+    copyBtn.innerText = "✓ Copied!";
+    document.getElementById("status").innerText =
+      "Copied title to clipboard: " + currentWinnerTitle;
+  } catch (error) {
+    document.getElementById("status").innerText =
+      "Clipboard access was blocked. Open this page over HTTPS or localhost and try again.";
+  }
+}
+
+function showCopyButtonForWinner(winner) {
+  const copyBtn = document.getElementById("copyTitleBtn");
+  const isHotstarTadka =
+    String(winner.B || "").trim().toLowerCase() === "hotstar tadka";
+
+  if (isHotstarTadka) {
+    currentWinnerTitle = winner.A;
+    copyBtn.hidden = false;
+    copyBtn.style.display = "block";
+    copyBtn.innerText = "📋 Copy Title";
+  } else {
+    hideCopyButton();
+  }
+}
+
+function spin() {
+  const availableOptions = getAvailableOptions();
+  if (spinning || availableOptions.length === 0) return;
+
+  spinning = true;
+  const button = document.getElementById("spinBtn");
+  const result = document.getElementById("result");
+  const safeBtn = document.getElementById("safeModeBtn");
+  const outdoorBtn = document.getElementById("outdoorModeBtn");
+  const rewatchBtn = document.getElementById("rewatchModeBtn");
+  button.disabled = true;
+  safeBtn.disabled = true;
+  outdoorBtn.disabled = true;
+  rewatchBtn.disabled = true;
+  button.innerText = "SPINNING...";
+  document.getElementById("resultB").innerText = "---";
+  document.getElementById("resultD").innerText = "---";
+  resetLink();
+  hideCopyButton();
+  result.style.color = "#a5b4fc";
+
+  const winner = availableOptions[randomIndex(availableOptions.length)];
+  let ticks = 0;
+  const totalTicks = 25 + Math.floor(Math.random() * 15);
+
+  const timer = setInterval(() => {
+    const randomOption = availableOptions[randomIndex(availableOptions.length)];
+    result.innerText = randomOption.A;
+    ticks++;
+
+    if (ticks >= totalTicks) {
+      clearInterval(timer);
+      result.innerText = "🎉 " + winner.A;
+      result.style.color = "#34d399";
+      document.getElementById("resultB").innerText = winner.B || "---";
+      document.getElementById("resultD").innerText = winner.D || "Not specified";
+      showCopyButtonForWinner(winner);
+
+      const link = document.getElementById("resultC");
+      if (winner.C && /^https?:\/\//i.test(winner.C)) {
+        link.href = winner.C;
+        link.innerText = "🔗 Open Link";
+        link.classList.add("active");
+      } else {
+        link.innerText = winner.C || "No Link";
+        link.removeAttribute("href");
+        link.classList.remove("active");
+      }
+
+      button.innerText = "SPIN AGAIN";
+      spinning = false;
+      safeBtn.disabled = false;
+      outdoorBtn.disabled = false;
+    rewatchBtn.disabled = false;
+      updateAvailableOptions();
+      const activeModes = [];
+
+if (safeMode) activeModes.push("Safe");
+if (outdoorMode) activeModes.push("Outdoor");
+if (rewatchMode) activeModes.push("Rewatch");
+
+document.getElementById("status").innerText =
+    activeModes.length
+        ? "Winner selected from " + activeModes.join(" + ") + " eligible titles."
+        : "Winner selected!";
+    }
+  }, 100 + ticks * 3);
+}
+
+loadSheetData();
+</script>
+</body>
+</html>
